@@ -1,5 +1,8 @@
 from abc import ABC, abstractmethod
 from flask import Flask, redirect, render_template, request, url_for
+from datetime import datetime
+import json
+import os
 
 app = Flask(__name__)
 
@@ -28,6 +31,31 @@ class Cliente:
   def telefone(self):
     return self.__telefone
 
+class Transacao:
+
+  def __init__(self, tipo, valor, data=None):
+    self.__tipo = tipo
+    self.__valor = float(valor)
+
+    if data is None:
+      self.__data = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    else:
+      self.__data = data
+
+  @property
+  def tipo(self):
+    return self.__tipo
+
+  @property
+  def valor(self):
+    return self.__valor
+
+  @property
+  def data(self):
+    return self.__data
+
+  def __str__(self):
+    return f"{self.__tipo}: R$ {self.__valor:.2f} - {self.__data}"
 
 class Conta(ABC):
 
@@ -53,30 +81,38 @@ class Conta(ABC):
   def transacoes(self):
     return self.__transacoes
 
-  def depositar(self, valor):
+  def depositar(self, valor, tipo="Depósito"):
     if valor > 0:
       self.__saldo += valor
-      self.transacoes.append(f"Depósito efetuado: + R$ {valor:.2f}")
+      self.transacoes.append(Transacao(tipo, valor))
       return True
     return False
 
-  def sacar(self, valor):
+  def sacar(self, valor, tipo="Saque"):
     if 0 < valor <= self.__saldo:
       self.__saldo -= valor
-      self.transacoes.append(f"Saque efetuado: - R$ {valor:.2f}")
+      self.transacoes.append(Transacao(tipo, valor))
       return True
     return False
 
   def transferir(self, valor, conta_desejada):
-    if self.sacar(valor):
-      conta_desejada.depositar(valor)
+    if self == conta_desejada:
+      return False
+
+    if 0 < valor <= self.__saldo:
+      self.__saldo -= valor
+      conta_desejada.__saldo += valor
+
       self.transacoes.append(
-          f"Transferência enviada para {conta_desejada.num_conta}"
+          Transacao("Transferência enviada", valor)
       )
+
       conta_desejada.transacoes.append(
-          f"Transferência recebida de {self.num_conta}: + R$ {valor:.2f}"
+          Transacao("Transferência recebida", valor)
       )
+
       return True
+
     return False
 
   @abstractmethod
@@ -98,13 +134,10 @@ class ContaCorrente(Conta):
     return "Corrente"
 
   def descontar_taxa(self):
-    if self.saldo >= self.__taxa_manutencao:
-      super().sacar(self.__taxa_manutencao)
-      self.transacoes.append(
-          f"Taxa de manutenção descontada: - R$ {self.__taxa_manutencao:.2f}"
-      )
-      return True
-    return False
+    return super().sacar(
+        self.__taxa_manutencao,
+        "Taxa de manutenção"
+    )
 
 
 class ContaPoupanca(Conta):
@@ -122,12 +155,11 @@ class ContaPoupanca(Conta):
 
   def aplicar_rendimento(self):
     rendimento = self.saldo * self.__taxa_rendimento
-    self.depositar(rendimento)
-    self.transacoes.append(
-        f"Rendimento aplicado (+{self.__taxa_rendimento*100}%): + R$"
-        f" {rendimento:.2f}"
-    )
-    return True
+
+    if rendimento > 0:
+      return self.depositar(rendimento, "Rendimento")
+
+    return False
 
 
 class Agencia:
@@ -161,6 +193,100 @@ class Agencia:
   def calcular_patrimonio_total(self):
     return sum(conta.saldo for conta in self.__contas)
 
+def salvar_dados_bancarios():
+  dados = {
+    "nome": agencia_unica.nome,
+    "numero": agencia_unica.numero,
+    "contas": []
+  }
+
+  for conta in agencia_unica.contas:
+
+    dados_conta = {
+      "num_conta": conta.num_conta,
+      "tipo": conta.tipo_conta(),
+      "saldo": conta.saldo,
+
+      "cliente": {
+        "nome": conta.cliente.nome,
+        "cpf": conta.cliente.cpf,
+        "salario": conta.cliente.salario,
+        "telefone": conta.cliente.telefone
+      },
+
+      "transacoes": []
+    }
+
+    if isinstance(conta, ContaCorrente):
+      dados_conta["taxa_manutencao"] = conta.taxa_manutencao
+
+    elif isinstance(conta, ContaPoupanca):
+      dados_conta["taxa_rendimento"] = conta.taxa_rendimento
+
+    for transacao in conta.transacoes:
+      dados_conta["transacoes"].append({
+        "tipo": transacao.tipo,
+        "valor": transacao.valor,
+        "data": transacao.data
+      })
+
+    dados["contas"].append(dados_conta)
+
+  with open("dados_bancarios.json", "w", encoding="utf-8") as arquivo:
+    json.dump(dados, arquivo, indent=4, ensure_ascii=False)
+
+def carregar_dados_bancarios():
+
+  if not os.path.exists("dados_bancarios.json"):
+    return None
+
+  with open("dados_bancarios.json", "r", encoding="utf-8") as arquivo:
+    dados = json.load(arquivo)
+
+  agencia = Agencia(dados["nome"], dados["numero"])
+
+  for dados_conta in dados["contas"]:
+
+    dados_cliente = dados_conta["cliente"]
+
+    cliente = Cliente(
+      dados_cliente["nome"],
+      dados_cliente["cpf"],
+      dados_cliente["salario"],
+      dados_cliente["telefone"]
+    )
+
+    if dados_conta["tipo"] == "Corrente":
+
+      conta = ContaCorrente(
+        dados_conta["num_conta"],
+        cliente,
+        dados_conta["saldo"],
+        dados_conta["taxa_manutencao"]
+      )
+
+    else:
+
+      conta = ContaPoupanca(
+        dados_conta["num_conta"],
+        cliente,
+        dados_conta["saldo"],
+        dados_conta["taxa_rendimento"]
+      )
+
+    for dados_transacao in dados_conta["transacoes"]:
+
+      transacao = Transacao(
+        dados_transacao["tipo"],
+        dados_transacao["valor"],
+        dados_transacao["data"]
+      )
+
+      conta.transacoes.append(transacao)
+
+    agencia.adicionar_conta(conta)
+
+  return agencia
 
 # Instâncias iniciais
 agencia_unica = Agencia("Agência Central UFS", "001")
@@ -172,6 +298,23 @@ agencia_unica.adicionar_conta(
 agencia_unica.adicionar_conta(
     ContaPoupanca("2000-4", c2, saldo=1000.0, taxa_rendimento=0.005)
 )
+
+conta_teste = agencia_unica.buscar_conta("1000-2")
+agencia_carregada = carregar_dados_bancarios()
+
+if agencia_carregada:
+  agencia_unica = agencia_carregada
+
+conta_teste.depositar(200)
+conta_teste.sacar(50)
+
+print("Histórico de transações:")
+
+for transacao in conta_teste.transacoes:
+  print(transacao.tipo)
+  print(transacao.valor)
+  print(transacao.data)
+  print("-------------------")
 
 mensagem_feedback = ""
 
@@ -243,7 +386,7 @@ def index():
           mensagem_feedback = "Rendimento aplicado com sucesso!"
         else:
           mensagem_feedback = "Erro: Esta operação é apenas para Conta Poupança."
-
+    salvar_dados_bancarios()
     return redirect(url_for("index"))
 
   msg_atual = mensagem_feedback

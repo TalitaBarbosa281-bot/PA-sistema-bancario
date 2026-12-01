@@ -1,0 +1,54 @@
+{
+    "nome": "Agência Central UFS",
+    "numero": "001",
+    "contas": [
+        {
+            "num_conta": "1000-2",
+            "tipo": "Corrente",
+            "saldo": 850.0,
+            "cliente": {
+                "nome": "Ana Beatriz",
+                "cpf": "123.456.789-00",
+                "salario": 1600.0,
+                "telefone": "(79) 98888-1234"
+            },
+            "transacoes": [
+                {
+                    "tipo": "Depósito",
+                    "valor": 200.0,
+                    "data": "30/11/2026 20:32:04"
+                },
+                {
+                    "tipo": "Saque",
+                    "valor": 50.0,
+                    "data": "30/11/2026 20:32:04"
+                },
+                {
+                    "tipo": "Depósito",
+                    "valor": 200.0,
+                    "data": "30/11/2026 20:32:55"
+                }
+            ],
+            "taxa_manutencao": 10.0
+        },
+        {
+            "num_conta": "2000-4",
+            "tipo": "Poupança",
+            "saldo": 2000.0,
+            "cliente": {
+                "nome": "Pedro",
+                "cpf": "987.654.321-12",
+                "salario": 2000.0,
+                "telefone": "(79) 96666-3333"
+            },
+            "transacoes": [
+                {
+                    "tipo": "Depósito",
+                    "valor": 1000.0,
+                    "data": "30/11/2026 20:35:39"
+                }
+            ],
+            "taxa_rendimento": 0.005
+        }
+    ]
+}
